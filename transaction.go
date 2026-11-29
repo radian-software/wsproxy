@@ -88,7 +88,8 @@ func writeTransaction(w http.ResponseWriter, az *AppService, txnName, logContent
 	az.reqLock.Lock()
 	payload.ReqID = az.reqID
 	az.reqID += 1
-	az.responses[payload.ReqID] = exsync.NewEvent()
+	ev := exsync.NewEvent()
+	az.responses[payload.ReqID] = ev
 	az.reqLock.Unlock()
 	if conn != nil {
 		az.writeLock.Lock()
@@ -98,7 +99,7 @@ func writeTransaction(w http.ResponseWriter, az *AppService, txnName, logContent
 		if err != nil {
 			log.Printf("Rejecting %s to %s: %v", txnName, az.ID, err)
 			errSendFail.Write(w)
-		} else if !az.responses[payload.ReqID].WaitTimeout(15 * time.Second) {
+		} else if !ev.WaitTimeout(15 * time.Second) {
 			log.Printf("Rejecting %s to %s: no ack", txnName, az.ID)
 			errSendFail.Write(w)
 		} else {
