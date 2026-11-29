@@ -2,7 +2,7 @@ FROM golang:1-alpine AS builder
 
 COPY . /build
 WORKDIR /build
-RUN CGO_ENABLED=0 go build -o /usr/bin/mautrix-wsproxy
+RUN --mount=type=cache,target=/go --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -o /usr/bin/mautrix-wsproxy
 
 FROM scratch
 
