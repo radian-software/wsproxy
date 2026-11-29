@@ -121,7 +121,7 @@ func handleCommand(az *AppService, ws *websocket.Conn, msg *appservice.Websocket
 		}
 	}()
 	resp, err := actuallyHandleCommand(az, msg)
-	if msg.ReqID != 0 {
+	if msg.ReqID != 0 && msg.Command != "response" {
 		respPayload := appservice.WebsocketRequest{
 			ReqID:   msg.ReqID,
 			Command: "response",
