@@ -22,8 +22,10 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gorilla/mux"
+	"go.mau.fi/util/exsync"
 	"maunium.net/go/mautrix/appservice"
 )
 
@@ -81,8 +83,13 @@ func readTransaction(w http.ResponseWriter, r *http.Request, into interface{}) *
 	return az
 }
 
-func writeTransaction(w http.ResponseWriter, az *AppService, txnName, logContent string, payload interface{}) {
+func writeTransaction(w http.ResponseWriter, az *AppService, txnName, logContent string, payload *websocketMessage) {
 	conn := az.Conn()
+	az.reqLock.Lock()
+	payload.ReqID = az.reqID
+	az.reqID += 1
+	az.responses[payload.ReqID] = exsync.NewEvent()
+	az.reqLock.Unlock()
 	if conn != nil {
 		az.writeLock.Lock()
 		log.Printf("Sending %s to %s containing %s", txnName, az.ID, logContent)
@@ -90,6 +97,9 @@ func writeTransaction(w http.ResponseWriter, az *AppService, txnName, logContent
 		az.writeLock.Unlock()
 		if err != nil {
 			log.Printf("Rejecting %s to %s: %v", txnName, az.ID, err)
+			errSendFail.Write(w)
+		} else if !az.responses[payload.ReqID].WaitTimeout(15 * time.Second) {
+			log.Printf("Rejecting %s to %s: no ack", txnName, az.ID)
 			errSendFail.Write(w)
 		} else {
 			log.Printf("Sent %s to %s successfully", txnName, az.ID)
@@ -125,10 +135,15 @@ func putTransaction(w http.ResponseWriter, r *http.Request) {
 	logContent := fmt.Sprintf("%d events, %d ephemeral events, %d OTK counts and %d device list changes",
 		len(txn.Events), len(txn.EphemeralEvents), len(txn.DeviceOTKCount), deviceListChanges)
 	txnName := fmt.Sprintf("transaction %s", txnID)
-	writeTransaction(w, az, txnName, logContent, &appservice.WebsocketTransaction{
-		Status:      "ok",
-		TxnID:       txnID,
-		Transaction: txn,
+	writeTransaction(w, az, txnName, logContent, &websocketMessage{
+		WebsocketTransaction: appservice.WebsocketTransaction{
+			Status:      "ok",
+			TxnID:       txnID,
+			Transaction: txn,
+		},
+		WebsocketRequest: appservice.WebsocketRequest{
+			Command: "transaction",
+		},
 	})
 }
 
@@ -147,11 +162,13 @@ func putSyncProxyError(w http.ResponseWriter, r *http.Request) {
 	txnID := vars["txnID"]
 	logContent := string(txn.ErrorCode)
 	txnName := fmt.Sprintf("syncproxy error %s", txnID)
-	writeTransaction(w, az, txnName, logContent, &appservice.WebsocketRequest{
-		Command: "syncproxy_error",
-		Data: &SyncProxyError{
-			Error: txn,
-			TxnID: txnID,
+	writeTransaction(w, az, txnName, logContent, &websocketMessage{
+		WebsocketRequest: appservice.WebsocketRequest{
+			Command: "syncproxy_error",
+			Data: &SyncProxyError{
+				Error: txn,
+				TxnID: txnID,
+			},
 		},
 	})
 }

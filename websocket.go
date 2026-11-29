@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"go.mau.fi/util/exsync"
 	"maunium.net/go/mautrix/appservice"
 )
 
@@ -38,6 +39,15 @@ type AppService struct {
 	conn      *websocket.Conn `yaml:"-"`
 	connLock  sync.Mutex      `yaml:"-"`
 	writeLock sync.Mutex      `yaml:"-"`
+
+	reqLock   sync.Mutex `yaml:"-"`
+	reqID     int
+	responses map[int]*exsync.Event
+}
+
+type websocketMessage struct {
+	appservice.WebsocketRequest
+	appservice.WebsocketTransaction
 }
 
 func (az *AppService) Conn() *websocket.Conn {
@@ -158,12 +168,19 @@ func actuallyHandleCommand(az *AppService, msg *appservice.WebsocketCommand) (re
 		jsonErr := json.Unmarshal(msg.Data, &req)
 		now := time.Now()
 		if req.Timestamp > 0 {
-			pingStart := time.Unix(0, req.Timestamp * int64(time.Millisecond))
+			pingStart := time.Unix(0, req.Timestamp*int64(time.Millisecond))
 			log.Printf("Received ping from %s in %s", az.ID, now.Sub(pingStart))
 		} else {
 			log.Printf("Received ping from %s with no timestamp (json error: %v)", az.ID, jsonErr)
 		}
 		resp = &PingData{now.UnixNano() / int64(time.Millisecond)}
+	case "response":
+		log.Printf("Received response for request %d", msg.ReqID)
+		az.reqLock.Lock()
+		if ev := az.responses[msg.ReqID]; ev != nil {
+			ev.Set()
+		}
+		az.reqLock.Unlock()
 	default:
 		log.Printf("Unknown command %s in request #%d from websocket. Data: %s", msg.Command, msg.ReqID, msg.Data)
 		err = fmt.Errorf("unknown command %s", msg.Command)
