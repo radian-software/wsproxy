@@ -91,6 +91,11 @@ func writeTransaction(w http.ResponseWriter, az *AppService, txnName, logContent
 	ev := exsync.NewEvent()
 	az.responses[payload.ReqID] = ev
 	az.reqLock.Unlock()
+	defer func() {
+		az.reqLock.Lock()
+		delete(az.responses, payload.ReqID)
+		az.reqLock.Unlock()
+	}()
 	if conn != nil {
 		az.writeLock.Lock()
 		log.Printf("Sending %s to %s containing %s", txnName, az.ID, logContent)
