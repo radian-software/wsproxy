@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 
+	"go.mau.fi/util/exsync"
 	"gopkg.in/yaml.v2"
 )
 
@@ -106,6 +107,8 @@ func loadConfig() {
 		} else if len(az.AS) == 0 {
 			log.Fatalf("Appservice %s doesn't have the HS token set", az.ID)
 		}
+		az.responses = map[int]*exsync.Event{}
+		az.reqID = 1
 		cfg.byASToken[az.AS] = az
 		cfg.byHSToken[az.HS] = az
 	}
